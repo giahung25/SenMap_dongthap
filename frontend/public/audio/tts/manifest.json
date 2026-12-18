@@ -1,0 +1,346 @@
+{
+  "generatedAt": "2026-12-18T20:19:12.967116Z",
+  "model": "heygen/heygen-voice-1-turbo:free",
+  "format": "mp3",
+  "bitrate": "64k",
+  "voices": [
+    "nadine",
+    "noelle",
+    "bram"
+  ],
+  "readyVoicesByLang": {
+    "vi": [
+      "nadine",
+      "noelle",
+      "bram"
+    ],
+    "en": []
+  },
+  "languages": [
+    "vi",
+    "en"
+  ],
+  "totalFiles": 64,
+  "entries": {
+    "bram:vi:1": {
+      "path": "/audio/tts/bram/vi/monument_1.mp3",
+      "duration": 32.24,
+      "sizeBytes": 258668
+    },
+    "bram:vi:10": {
+      "path": "/audio/tts/bram/vi/monument_10.mp3",
+      "duration": 26.16,
+      "sizeBytes": 209900
+    },
+    "bram:vi:11": {
+      "path": "/audio/tts/bram/vi/monument_11.mp3",
+      "duration": 39.49,
+      "sizeBytes": 316652
+    },
+    "bram:vi:12": {
+      "path": "/audio/tts/bram/vi/monument_12.mp3",
+      "duration": 37.96,
+      "sizeBytes": 304364
+    },
+    "bram:vi:13": {
+      "path": "/audio/tts/bram/vi/monument_13.mp3",
+      "duration": 36.89,
+      "sizeBytes": 295724
+    },
+    "bram:vi:14": {
+      "path": "/audio/tts/bram/vi/monument_14.mp3",
+      "duration": 31.48,
+      "sizeBytes": 252524
+    },
+    "bram:vi:15": {
+      "path": "/audio/tts/bram/vi/monument_15.mp3",
+      "duration": 30.98,
+      "sizeBytes": 248492
+    },
+    "bram:vi:16": {
+      "path": "/audio/tts/bram/vi/monument_16.mp3",
+      "duration": 34.74,
+      "sizeBytes": 278636
+    },
+    "bram:vi:17": {
+      "path": "/audio/tts/bram/vi/monument_17.mp3",
+      "duration": 27.32,
+      "sizeBytes": 219308
+    },
+    "bram:vi:18": {
+      "path": "/audio/tts/bram/vi/monument_18.mp3",
+      "duration": 35.83,
+      "sizeBytes": 287468
+    },
+    "bram:vi:19": {
+      "path": "/audio/tts/bram/vi/monument_19.mp3",
+      "duration": 27.56,
+      "sizeBytes": 221228
+    },
+    "bram:vi:2": {
+      "path": "/audio/tts/bram/vi/monument_2.mp3",
+      "duration": 28.64,
+      "sizeBytes": 229868
+    },
+    "bram:vi:20": {
+      "path": "/audio/tts/bram/vi/monument_20.mp3",
+      "duration": 34.45,
+      "sizeBytes": 276332
+    },
+    "bram:vi:3": {
+      "path": "/audio/tts/bram/vi/monument_3.mp3",
+      "duration": 28.48,
+      "sizeBytes": 228524
+    },
+    "bram:vi:4": {
+      "path": "/audio/tts/bram/vi/monument_4.mp3",
+      "duration": 28.72,
+      "sizeBytes": 230444
+    },
+    "bram:vi:5": {
+      "path": "/audio/tts/bram/vi/monument_5.mp3",
+      "duration": 29.83,
+      "sizeBytes": 239276
+    },
+    "bram:vi:6": {
+      "path": "/audio/tts/bram/vi/monument_6.mp3",
+      "duration": 25.77,
+      "sizeBytes": 206828
+    },
+    "bram:vi:7": {
+      "path": "/audio/tts/bram/vi/monument_7.mp3",
+      "duration": 24.03,
+      "sizeBytes": 193004
+    },
+    "bram:vi:8": {
+      "path": "/audio/tts/bram/vi/monument_8.mp3",
+      "duration": 22.95,
+      "sizeBytes": 184364
+    },
+    "bram:vi:9": {
+      "path": "/audio/tts/bram/vi/monument_9.mp3",
+      "duration": 25.48,
+      "sizeBytes": 204524
+    },
+    "gareth:vi:1": {
+      "path": "/audio/tts/gareth/vi/monument_1.mp3",
+      "duration": 31.18,
+      "sizeBytes": 249644
+    },
+    "gareth:vi:2": {
+      "path": "/audio/tts/gareth/vi/monument_2.mp3",
+      "duration": 27.79,
+      "sizeBytes": 222572
+    },
+    "gareth:vi:4": {
+      "path": "/audio/tts/gareth/vi/monument_4.mp3",
+      "duration": 28.06,
+      "sizeBytes": 224684
+    },
+    "gareth:vi:5": {
+      "path": "/audio/tts/gareth/vi/monument_5.mp3",
+      "duration": 30.1,
+      "sizeBytes": 241004
+    },
+    "nadine:vi:1": {
+      "path": "/audio/tts/nadine/vi/monument_1.mp3",
+      "duration": 33.86,
+      "sizeBytes": 271532
+    },
+    "nadine:vi:10": {
+      "path": "/audio/tts/nadine/vi/monument_10.mp3",
+      "duration": 27.66,
+      "sizeBytes": 221996
+    },
+    "nadine:vi:11": {
+      "path": "/audio/tts/nadine/vi/monument_11.mp3",
+      "duration": 40.02,
+      "sizeBytes": 320876
+    },
+    "nadine:vi:12": {
+      "path": "/audio/tts/nadine/vi/monument_12.mp3",
+      "duration": 38.69,
+      "sizeBytes": 310124
+    },
+    "nadine:vi:13": {
+      "path": "/audio/tts/nadine/vi/monument_13.mp3",
+      "duration": 37.11,
+      "sizeBytes": 297644
+    },
+    "nadine:vi:14": {
+      "path": "/audio/tts/nadine/vi/monument_14.mp3",
+      "duration": 33.0,
+      "sizeBytes": 264812
+    },
+    "nadine:vi:15": {
+      "path": "/audio/tts/nadine/vi/monument_15.mp3",
+      "duration": 32.36,
+      "sizeBytes": 259628
+    },
+    "nadine:vi:16": {
+      "path": "/audio/tts/nadine/vi/monument_16.mp3",
+      "duration": 34.17,
+      "sizeBytes": 274028
+    },
+    "nadine:vi:17": {
+      "path": "/audio/tts/nadine/vi/monument_17.mp3",
+      "duration": 28.98,
+      "sizeBytes": 232556
+    },
+    "nadine:vi:18": {
+      "path": "/audio/tts/nadine/vi/monument_18.mp3",
+      "duration": 36.56,
+      "sizeBytes": 293228
+    },
+    "nadine:vi:19": {
+      "path": "/audio/tts/nadine/vi/monument_19.mp3",
+      "duration": 28.16,
+      "sizeBytes": 226028
+    },
+    "nadine:vi:2": {
+      "path": "/audio/tts/nadine/vi/monument_2.mp3",
+      "duration": 28.53,
+      "sizeBytes": 228908
+    },
+    "nadine:vi:20": {
+      "path": "/audio/tts/nadine/vi/monument_20.mp3",
+      "duration": 35.18,
+      "sizeBytes": 282092
+    },
+    "nadine:vi:3": {
+      "path": "/audio/tts/nadine/vi/monument_3.mp3",
+      "duration": 28.97,
+      "sizeBytes": 232556
+    },
+    "nadine:vi:4": {
+      "path": "/audio/tts/nadine/vi/monument_4.mp3",
+      "duration": 29.06,
+      "sizeBytes": 233132
+    },
+    "nadine:vi:5": {
+      "path": "/audio/tts/nadine/vi/monument_5.mp3",
+      "duration": 30.07,
+      "sizeBytes": 241196
+    },
+    "nadine:vi:6": {
+      "path": "/audio/tts/nadine/vi/monument_6.mp3",
+      "duration": 27.13,
+      "sizeBytes": 217772
+    },
+    "nadine:vi:7": {
+      "path": "/audio/tts/nadine/vi/monument_7.mp3",
+      "duration": 24.73,
+      "sizeBytes": 198572
+    },
+    "nadine:vi:8": {
+      "path": "/audio/tts/nadine/vi/monument_8.mp3",
+      "duration": 23.56,
+      "sizeBytes": 189164
+    },
+    "nadine:vi:9": {
+      "path": "/audio/tts/nadine/vi/monument_9.mp3",
+      "duration": 25.39,
+      "sizeBytes": 203756
+    },
+    "noelle:vi:1": {
+      "path": "/audio/tts/noelle/vi/monument_1.mp3",
+      "duration": 31.54,
+      "sizeBytes": 253100
+    },
+    "noelle:vi:10": {
+      "path": "/audio/tts/noelle/vi/monument_10.mp3",
+      "duration": 26.6,
+      "sizeBytes": 213548
+    },
+    "noelle:vi:11": {
+      "path": "/audio/tts/noelle/vi/monument_11.mp3",
+      "duration": 37.96,
+      "sizeBytes": 304364
+    },
+    "noelle:vi:12": {
+      "path": "/audio/tts/noelle/vi/monument_12.mp3",
+      "duration": 37.1,
+      "sizeBytes": 297452
+    },
+    "noelle:vi:13": {
+      "path": "/audio/tts/noelle/vi/monument_13.mp3",
+      "duration": 36.63,
+      "sizeBytes": 293804
+    },
+    "noelle:vi:14": {
+      "path": "/audio/tts/noelle/vi/monument_14.mp3",
+      "duration": 32.14,
+      "sizeBytes": 257900
+    },
+    "noelle:vi:15": {
+      "path": "/audio/tts/noelle/vi/monument_15.mp3",
+      "duration": 30.71,
+      "sizeBytes": 246380
+    },
+    "noelle:vi:16": {
+      "path": "/audio/tts/noelle/vi/monument_16.mp3",
+      "duration": 32.27,
+      "sizeBytes": 258860
+    },
+    "noelle:vi:17": {
+      "path": "/audio/tts/noelle/vi/monument_17.mp3",
+      "duration": 27.11,
+      "sizeBytes": 217580
+    },
+    "noelle:vi:18": {
+      "path": "/audio/tts/noelle/vi/monument_18.mp3",
+      "duration": 35.13,
+      "sizeBytes": 281708
+    },
+    "noelle:vi:19": {
+      "path": "/audio/tts/noelle/vi/monument_19.mp3",
+      "duration": 26.5,
+      "sizeBytes": 212780
+    },
+    "noelle:vi:2": {
+      "path": "/audio/tts/noelle/vi/monument_2.mp3",
+      "duration": 27.8,
+      "sizeBytes": 223148
+    },
+    "noelle:vi:20": {
+      "path": "/audio/tts/noelle/vi/monument_20.mp3",
+      "duration": 33.18,
+      "sizeBytes": 266156
+    },
+    "noelle:vi:3": {
+      "path": "/audio/tts/noelle/vi/monument_3.mp3",
+      "duration": 26.62,
+      "sizeBytes": 213740
+    },
+    "noelle:vi:4": {
+      "path": "/audio/tts/noelle/vi/monument_4.mp3",
+      "duration": 28.35,
+      "sizeBytes": 227564
+    },
+    "noelle:vi:5": {
+      "path": "/audio/tts/noelle/vi/monument_5.mp3",
+      "duration": 29.54,
+      "sizeBytes": 236972
+    },
+    "noelle:vi:6": {
+      "path": "/audio/tts/noelle/vi/monument_6.mp3",
+      "duration": 26.22,
+      "sizeBytes": 210476
+    },
+    "noelle:vi:7": {
+      "path": "/audio/tts/noelle/vi/monument_7.mp3",
+      "duration": 23.22,
+      "sizeBytes": 186476
+    },
+    "noelle:vi:8": {
+      "path": "/audio/tts/noelle/vi/monument_8.mp3",
+      "duration": 22.6,
+      "sizeBytes": 181484
+    },
+    "noelle:vi:9": {
+      "path": "/audio/tts/noelle/vi/monument_9.mp3",
+      "duration": 24.21,
+      "sizeBytes": 194348
+    }
+  }
+}

@@ -1,8 +1,9 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Volume2,
   Square,
+  Loader2,
   MapPin,
   Landmark,
   Award,
@@ -13,6 +14,17 @@ import {
 import { useLanguage } from '../../context/LanguageContext';
 import { getLocalizedMonument } from '../../data/monumentsTranslationsEn';
 import { INITIAL_MONUMENTS } from '../../data/monumentsData';
+import {
+  DEFAULT_HEYGEN_VOICE,
+  HEYGEN_VOICES,
+  PREGENERATED_VOICES,
+  getPregeneratedAudioEntry,
+  getSavedVoice,
+  loadPregeneratedManifest,
+  savePreferredVoice,
+  speakWithBrowserFallback,
+  synthesizeHeyGenSpeech,
+} from '../../services/ttsService';
 
 /**
  * =========================================================================================
@@ -30,7 +42,43 @@ export default function FeaturedMasterpiecesSection({ monuments = [], onLocateMo
   const { lang } = useLanguage();
   const isEn = lang === 'en';
   const [speakingId, setSpeakingId] = useState(null);
+  const [loadingId, setLoadingId] = useState(null);
+  const [selectedVoice, setSelectedVoice] = useState(() => getSavedVoice());
+  const [ttsManifest, setTtsManifest] = useState(null);
+  const audioRef = useRef(null);
+  const abortControllerRef = useRef(null);
   const utteranceRef = useRef(null);
+
+  useEffect(() => {
+    let active = true;
+    loadPregeneratedManifest().then((manifest) => {
+      if (active && manifest) {
+        setTtsManifest(manifest);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const stopAudioPlayback = useCallback(() => {
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+      abortControllerRef.current = null;
+    }
+    if (audioRef.current) {
+      audioRef.current.pause();
+      audioRef.current.onended = null;
+      audioRef.current.onerror = null;
+      audioRef.current = null;
+    }
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+    }
+    utteranceRef.current = null;
+    setLoadingId(null);
+    setSpeakingId(null);
+  }, []);
 
   // 1. Tuyển chọn 5 di tích kiệt tác trọng điểm (1 Tiêu điểm lớn + 4 thẻ dọc)
   const masterpieceList = useMemo(() => {
@@ -51,34 +99,33 @@ export default function FeaturedMasterpiecesSection({ monuments = [], onLocateMo
 
   // 2. Dừng phát audio khi đổi ngôn ngữ hoặc unmount
   useEffect(() => {
+    stopAudioPlayback();
     return () => {
-      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-        window.speechSynthesis.cancel();
-      }
+      stopAudioPlayback();
     };
-  }, [lang]);
+  }, [lang, stopAudioPlayback]);
 
-  // 3. Xử lý nghe thử thuyết minh / Audio Preview
-  const handleToggleAudio = (monument, e) => {
+  const handleSelectVoice = (voiceId) => {
+    const persisted = savePreferredVoice(voiceId);
+    setSelectedVoice(persisted);
+    stopAudioPlayback();
+  };
+
+  const selectedVoiceOption =
+    HEYGEN_VOICES.find((v) => v.id === selectedVoice) ||
+    HEYGEN_VOICES.find((v) => v.id === DEFAULT_HEYGEN_VOICE);
+
+  // 3. Xử lý nghe thử thuyết minh qua giọng tạo sẵn MP3 hoặc HeyGen Voice 1 Turbo (OpenRouter)
+  const handleToggleAudio = async (monument, e) => {
     e?.preventDefault();
     e?.stopPropagation();
 
-    if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
-      alert(
-        isEn
-          ? 'Speech synthesis is not supported on this device.'
-          : 'Trình duyệt không hỗ trợ đọc thuyết minh tự động.'
-      );
+    if (speakingId === monument.id || loadingId === monument.id) {
+      stopAudioPlayback();
       return;
     }
 
-    if (speakingId === monument.id) {
-      window.speechSynthesis.cancel();
-      setSpeakingId(null);
-      return;
-    }
-
-    window.speechSynthesis.cancel();
+    stopAudioPlayback();
 
     const rawText =
       monument.displayAudioScript ||
@@ -96,28 +143,61 @@ export default function FeaturedMasterpiecesSection({ monuments = [], onLocateMo
 
     if (!speechExcerpt.trim()) return;
 
-    const utterance = new SpeechSynthesisUtterance(speechExcerpt);
-    utteranceRef.current = utterance;
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+    setLoadingId(monument.id);
 
-    const targetLang = isEn ? 'en-US' : 'vi-VN';
-    utterance.lang = targetLang;
-    utterance.rate = 0.96;
-    utterance.pitch = 1.0;
+    try {
+      const result = await synthesizeHeyGenSpeech({
+        text: speechExcerpt,
+        voice: selectedVoice,
+        lang,
+        monumentId: monument.id,
+        signal: controller.signal,
+      });
 
-    const voices = window.speechSynthesis.getVoices();
-    if (voices && voices.length > 0) {
-      const prefix = isEn ? 'en' : 'vi';
-      const matched = voices.find((v) => v.lang.toLowerCase().startsWith(prefix));
-      if (matched) {
-        utterance.voice = matched;
+      if (controller.signal.aborted) return;
+
+      const audio = new Audio(result.blobUrl);
+      audioRef.current = audio;
+      audio.onended = () => {
+        setSpeakingId(null);
+      };
+      audio.onerror = () => {
+        setSpeakingId(null);
+        setLoadingId(null);
+      };
+
+      setLoadingId(null);
+      await audio.play();
+      setSpeakingId(monument.id);
+    } catch (err) {
+      if (err?.name === 'AbortError' || controller.signal.aborted) {
+        setLoadingId(null);
+        return;
+      }
+
+      console.warn('HeyGen TTS preview unavailable, falling back to Web Speech API:', err);
+      setLoadingId(null);
+
+      const fallbackUtterance = speakWithBrowserFallback({
+        text: speechExcerpt,
+        lang,
+        rate: 0.96,
+        volume: 1.0,
+        onEnd: () => setSpeakingId(null),
+        onError: () => setSpeakingId(null),
+      });
+
+      if (fallbackUtterance) {
+        utteranceRef.current = fallbackUtterance;
+        setSpeakingId(monument.id);
+      }
+    } finally {
+      if (abortControllerRef.current === controller) {
+        abortControllerRef.current = null;
       }
     }
-
-    utterance.onend = () => setSpeakingId(null);
-    utterance.onerror = () => setSpeakingId(null);
-
-    window.speechSynthesis.speak(utterance);
-    setSpeakingId(monument.id);
   };
 
   const t = {
@@ -128,6 +208,7 @@ export default function FeaturedMasterpiecesSection({ monuments = [], onLocateMo
       ? 'A curated showcase of premier cultural, historic, and ecological landmarks — experienced through spatial discovery, voice narration, and high-precision GIS mapping.'
       : 'Bộ sưu tập tuyển chọn các di tích văn hóa - lịch sử và sinh thái kiệt xuất nhất tỉnh Đồng Tháp — trải nghiệm hồ sơ không gian, nghe thử thuyết minh giọng đọc và định vị bản đồ tức thì.',
     listenAudio: isEn ? 'Audio Preview' : 'Nghe Thuyết Minh',
+    loadingAudio: isEn ? 'Generating Voice...' : 'Đang tạo giọng AI...',
     stopAudio: isEn ? 'Stop Audio' : 'Dừng Lại',
     viewHeritageSpace: isEn ? 'Read Heritage Profile' : 'Đọc Hồ Sơ Di Sản',
     locateOnMap: isEn ? 'Locate on Map' : 'Định Vị Bản Đồ',
@@ -155,6 +236,51 @@ export default function FeaturedMasterpiecesSection({ monuments = [], onLocateMo
           <p className="text-sm sm:text-base text-[#4A453E] font-sans leading-relaxed max-w-2xl mx-auto">
             {t.subtitle}
           </p>
+
+          {/* Thanh chọn nhanh giọng thuyết minh tạo sẵn */}
+          <div className="pt-2 flex justify-center">
+            <div className="inline-flex flex-wrap items-center justify-center gap-2 px-4 py-2.5 rounded-2xl bg-[#FFFFFF] border border-[#E6DEC8] shadow-xs">
+              <span className="text-xs font-semibold text-[#4A453E]">
+                {isEn ? 'Narrator voice:' : 'Chọn giọng thuyết minh:'}
+              </span>
+              {PREGENERATED_VOICES.map((voice) => {
+                const isSelected = selectedVoice === voice.id;
+                const hasStatic = Boolean(
+                  getPregeneratedAudioEntry(ttsManifest, {
+                    monumentId: heroMonument?.id || 1,
+                    voice: voice.id,
+                    lang,
+                  })
+                );
+                return (
+                  <button
+                    key={voice.id}
+                    type="button"
+                    data-testid={`home-voice-${voice.id}`}
+                    onClick={() => handleSelectVoice(voice.id)}
+                    className={`min-h-[36px] px-3 py-1.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                      isSelected
+                        ? 'bg-[#9E1B32] text-white border-[#9E1B32]'
+                        : 'bg-[#FAF7F2] text-[#1E1B18] border-[#E6DEC8] hover:border-[#D5C390] hover:bg-[#F4ECE7]'
+                    }`}
+                  >
+                    <span>{isEn ? voice.shortLabelEn : voice.shortLabelVi}</span>
+                    {hasStatic && (
+                      <span
+                        className={`px-1.5 py-0.5 rounded text-[10px] font-bold uppercase ${
+                          isSelected
+                            ? 'bg-white/20 text-white'
+                            : 'bg-[#EFE8DC] text-[#1E5631]'
+                        }`}
+                      >
+                        {isEn ? 'Instant' : 'Sẵn sàng'}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
         </div>
 
         {/* 2. LƯỚI TẠP CHÍ BẤT ĐỐI XỨNG (EDITORIAL BENTO GRID) */}
@@ -206,24 +332,40 @@ export default function FeaturedMasterpiecesSection({ monuments = [], onLocateMo
                   <button
                     type="button"
                     onClick={(e) => handleToggleAudio(heroMonument, e)}
-                    className={`w-full py-2.5 px-4 rounded-xl text-xs font-semibold flex items-center justify-between transition-colors duration-200 border ${
-                      speakingId === heroMonument.id
+                    className={`w-full py-2.5 px-4 rounded-xl text-xs font-semibold flex items-center justify-between transition-colors duration-200 border cursor-pointer ${
+                      speakingId === heroMonument.id || loadingId === heroMonument.id
                         ? 'bg-[#9E1B32] text-white border-[#9E1B32]'
                         : 'bg-[#FAF7F2] hover:bg-[#F4ECE7] text-[#1E1B18] border-[#E6DEC8]'
                     }`}
                   >
                     <div className="flex items-center gap-2">
-                      {speakingId === heroMonument.id ? (
+                      {loadingId === heroMonument.id ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : speakingId === heroMonument.id ? (
                         <Square className="w-3.5 h-3.5 fill-current" />
                       ) : (
                         <Volume2 className="w-3.5 h-3.5 text-[#9E1B32]" />
                       )}
                       <span>
-                        {speakingId === heroMonument.id ? t.stopAudio : t.listenAudio}
+                        {loadingId === heroMonument.id
+                          ? t.loadingAudio
+                          : speakingId === heroMonument.id
+                          ? t.stopAudio
+                          : t.listenAudio}
                       </span>
                     </div>
                     <span className="text-[11px] opacity-80">
-                      {isEn ? 'AI Voice Tour' : 'Thuyết minh tự động'}
+                      {getPregeneratedAudioEntry(ttsManifest, {
+                        monumentId: heroMonument.id,
+                        voice: selectedVoice,
+                        lang,
+                      })
+                        ? `${selectedVoiceOption?.name || 'Nadine'} • ${
+                            isEn ? 'Instant MP3' : 'Phát tức thì'
+                          }`
+                        : `${selectedVoiceOption?.name || 'HeyGen'} • ${
+                            isEn ? 'HeyGen Voice AI' : 'Giọng AI HeyGen'
+                          }`}
                     </span>
                   </button>
 
@@ -255,6 +397,7 @@ export default function FeaturedMasterpiecesSection({ monuments = [], onLocateMo
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 lg:gap-8">
             {verticalMonuments.map((m) => {
               const isSpeaking = speakingId === m.id;
+              const isLoading = loadingId === m.id;
               const isSpecialNational =
                 m.ranking?.includes('đặc biệt') ||
                 m.ranking?.includes('Special') ||
@@ -318,18 +461,22 @@ export default function FeaturedMasterpiecesSection({ monuments = [], onLocateMo
                     <button
                       type="button"
                       onClick={(e) => handleToggleAudio(m, e)}
-                      className={`w-full py-1.5 px-2.5 rounded-lg text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-colors border ${
-                        isSpeaking
+                      className={`w-full py-1.5 px-2.5 rounded-lg text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-colors border cursor-pointer ${
+                        isSpeaking || isLoading
                           ? 'bg-[#9E1B32] text-white border-[#9E1B32]'
                           : 'bg-[#FAF7F2] hover:bg-[#F4ECE7] text-[#1E1B18] border-[#E6DEC8]'
                       }`}
                     >
-                      {isSpeaking ? (
+                      {isLoading ? (
+                        <Loader2 className="w-3 h-3 animate-spin" />
+                      ) : isSpeaking ? (
                         <Square className="w-3 h-3 fill-current" />
                       ) : (
                         <Volume2 className="w-3 h-3 text-[#9E1B32]" />
                       )}
-                      <span>{isSpeaking ? t.stopAudio : t.listenAudio}</span>
+                      <span>
+                        {isLoading ? t.loadingAudio : isSpeaking ? t.stopAudio : t.listenAudio}
+                      </span>
                     </button>
 
                     {/* 2 Nút Hành Động */}

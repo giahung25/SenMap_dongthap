@@ -2,6 +2,18 @@ import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import L from 'leaflet';
 import { monumentApi } from '../services/api';
+import {
+  DEFAULT_HEYGEN_VOICE,
+  PREGENERATED_VOICES,
+  ON_DEMAND_HEYGEN_VOICES,
+  estimateSpeechDurationSeconds,
+  getPregeneratedAudioEntry,
+  getSavedVoice,
+  loadPregeneratedManifest,
+  savePreferredVoice,
+  speakWithBrowserFallback,
+  synthesizeHeyGenSpeech,
+} from '../services/ttsService';
 import { calculateDistanceKm, formatCurrency, getGoogleMapsDirUrl } from '../utils/geoUtils';
 import { MapContainer, TileLayer, Marker, Popup, Polygon, Polyline, useMap } from 'react-leaflet';
 import { createMonumentIcon } from '../components/map/leafletIcons';
@@ -22,6 +34,7 @@ import {
   Play,
   Pause,
   RotateCcw,
+  Loader2,
   Navigation,
   QrCode as QrIcon,
   Download,
@@ -100,13 +113,18 @@ export default function MonumentDetail() {
   const [loading, setLoading] = useState(true);
   const [qrDataUrl, setQrDataUrl] = useState('');
 
-  // Audio Tour Player State
+  // Audio Tour Player State (HeyGen Voice 1 Turbo via OpenRouter)
   const [isPlaying, setIsPlaying] = useState(false);
-  const [audioProgress, setAudioProgress] = useState(0); // percentage
+  const [isAudioLoading, setIsAudioLoading] = useState(false);
+  const [audioProgress, setAudioProgress] = useState(0); // percentage 0..100
   const [currentTime, setCurrentTime] = useState(0); // in seconds
-  const [selectedVoice, setSelectedVoice] = useState(lang === 'en' ? 'en-us' : 'nu-nam-bo');
+  const [audioDuration, setAudioDuration] = useState(0); // actual WAV/MP3 duration in seconds
+  const [selectedVoice, setSelectedVoice] = useState(() => getSavedVoice());
+  const [ttsManifest, setTtsManifest] = useState(null);
   const [playbackSpeed, setPlaybackSpeed] = useState(1);
   const [isMuted, setIsMuted] = useState(false);
+  const [audioMode, setAudioMode] = useState('heygen'); // 'heygen' | 'fallback'
+  const [audioNotice, setAudioNotice] = useState('');
   const [isSaved, setIsSaved] = useState(false);
   const [selectedImage, setSelectedImage] = useState(null);
 
@@ -115,34 +133,72 @@ export default function MonumentDetail() {
   const [selectedSubPoi, setSelectedSubPoi] = useState(null);
   const [showVrModal, setShowVrModal] = useState(false);
 
-  const durationSeconds = 265; // 04:25 standard tour length
   const [userLocation, setUserLocation] = useState([10.4494, 105.6295]);
+  const audioRef = useRef(null);
+  const activeAudioKeyRef = useRef(null);
+  const abortControllerRef = useRef(null);
   const speechUtteranceRef = useRef(null);
 
-  // Update selected voice when language changes
-  useEffect(() => {
-    if (lang === 'en') {
-      setSelectedVoice('en-us');
-    } else {
-      setSelectedVoice('nu-nam-bo');
+  const stopAllAudio = (resetProgress = true) => {
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+      abortControllerRef.current = null;
     }
-    // Cancel speaking if language switches while audio is playing
+    if (audioRef.current) {
+      audioRef.current.pause();
+      audioRef.current.onended = null;
+      audioRef.current.ontimeupdate = null;
+      audioRef.current.onloadedmetadata = null;
+      audioRef.current.onerror = null;
+      if (resetProgress) {
+        audioRef.current.currentTime = 0;
+        audioRef.current = null;
+        activeAudioKeyRef.current = null;
+      }
+    }
     if (typeof window !== 'undefined' && window.speechSynthesis) {
       window.speechSynthesis.cancel();
-      setIsPlaying(false);
+    }
+    speechUtteranceRef.current = null;
+    setIsAudioLoading(false);
+    setIsPlaying(false);
+    if (resetProgress) {
       setCurrentTime(0);
       setAudioProgress(0);
     }
-  }, [lang]);
+  };
 
-  // Clean up Web Speech API upon unmount
+  // Sync playback speed & mute in real time onto active HTML5 Audio element
   useEffect(() => {
-    return () => {
-      if (typeof window !== 'undefined' && window.speechSynthesis) {
-        window.speechSynthesis.cancel();
+    if (audioRef.current) {
+      audioRef.current.playbackRate = playbackSpeed;
+      audioRef.current.muted = isMuted;
+    }
+  }, [playbackSpeed, isMuted]);
+
+  // Preload pre-generated TTS manifest once on mount
+  useEffect(() => {
+    let active = true;
+    loadPregeneratedManifest().then((manifest) => {
+      if (active && manifest) {
+        setTtsManifest(manifest);
       }
+    });
+    return () => {
+      active = false;
     };
-  }, [id]);
+  }, []);
+
+  // Stop audio cleanly when language or monument ID changes, or upon unmount
+  useEffect(() => {
+    stopAllAudio(true);
+    setAudioDuration(0);
+    setAudioNotice('');
+    setAudioMode('heygen');
+    return () => {
+      stopAllAudio(true);
+    };
+  }, [id, lang]);
 
   // Get user GPS position
   useEffect(() => {
@@ -221,96 +277,241 @@ export default function MonumentDetail() {
     return monument ? getMonumentSeal(monument.id, lang) : null;
   }, [monument, lang]);
 
-  // Audio Player timer simulation synced with speech
+  // Look up pre-generated MP3 entry in manifest (if available for current voice/lang/monument)
+  const currentPregeneratedEntry = useMemo(() => {
+    return getPregeneratedAudioEntry(ttsManifest, {
+      monumentId: monument?.id,
+      voice: selectedVoice,
+      lang,
+    });
+  }, [ttsManifest, monument?.id, selectedVoice, lang]);
+
+  // Estimated fallback duration when metadata hasn't been fetched yet
+  const estimatedDurationSeconds = useMemo(() => {
+    const scriptText =
+      localizedMonument?.displayAudioScript || localizedMonument?.displayHistory || '';
+    return estimateSpeechDurationSeconds(scriptText);
+  }, [localizedMonument]);
+
+  const effectiveDurationSeconds =
+    audioDuration > 0
+      ? audioDuration
+      : currentPregeneratedEntry?.duration > 0
+      ? currentPregeneratedEntry.duration
+      : estimatedDurationSeconds;
+
+  // Fallback timer ONLY when browser SpeechSynthesis fallback mode is active
   useEffect(() => {
     let interval = null;
-    if (isPlaying) {
+    if (isPlaying && audioMode === 'fallback' && effectiveDurationSeconds > 0) {
       interval = setInterval(() => {
         setCurrentTime((prev) => {
-          if (prev >= durationSeconds) {
-            setIsPlaying(false);
-            return 0;
-          }
-          const next = prev + 1 * playbackSpeed;
-          setAudioProgress(Math.min(100, (next / durationSeconds) * 100));
+          const next = Math.min(effectiveDurationSeconds, prev + 0.5 * playbackSpeed);
+          setAudioProgress(Math.min(100, (next / effectiveDurationSeconds) * 100));
           return next;
         });
-      }, 1000);
+      }, 500);
     }
     return () => clearInterval(interval);
-  }, [isPlaying, playbackSpeed]);
+  }, [isPlaying, audioMode, playbackSpeed, effectiveDurationSeconds]);
 
   const formatAudioTime = (sec) => {
+    if (!Number.isFinite(sec) || sec < 0) return '00:00';
     const mins = Math.floor(sec / 60);
     const secs = Math.floor(sec % 60);
     return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
   };
 
-  // Web Speech API Voice synthesis
-  const handleToggleAudio = () => {
-    if (typeof window === 'undefined') return;
+  const playWithHeyGenOrFallback = async (voiceOverride) => {
+    const scriptText =
+      localizedMonument?.displayAudioScript || localizedMonument?.displayHistory || '';
+    if (!scriptText.trim()) return;
 
-    const synth = window.speechSynthesis;
-    if (!synth) {
-      // Fallback timer only
-      setIsPlaying(!isPlaying);
-      return;
+    const targetVoice = voiceOverride || selectedVoice || DEFAULT_HEYGEN_VOICE;
+    const audioKey = `${localizedMonument?.id || id}::${lang}::${targetVoice}`;
+
+    // Resume or replay immediately if exact audio element is already loaded
+    if (
+      audioMode === 'heygen' &&
+      audioRef.current &&
+      activeAudioKeyRef.current === audioKey
+    ) {
+      try {
+        if (audioRef.current.ended) {
+          audioRef.current.currentTime = 0;
+        }
+        audioRef.current.playbackRate = playbackSpeed;
+        audioRef.current.muted = isMuted;
+        await audioRef.current.play();
+        setIsPlaying(true);
+        return;
+      } catch (err) {
+        console.warn('Could not resume loaded HeyGen audio, re-fetching:', err);
+      }
     }
 
-    if (isPlaying) {
-      synth.pause();
-      setIsPlaying(false);
-    } else {
-      if (synth.paused) {
-        synth.resume();
-        setIsPlaying(true);
-      } else {
-        synth.cancel();
-        const scriptText =
-          localizedMonument?.displayAudioScript || localizedMonument?.displayHistory || '';
-        const utterance = new SpeechSynthesisUtterance(scriptText);
+    stopAllAudio(true);
+    setAudioNotice('');
+    setIsAudioLoading(true);
 
-        if (lang === 'en') {
-          utterance.lang = selectedVoice === 'en-gb' ? 'en-GB' : 'en-US';
-          const voices = synth.getVoices() || [];
-          const targetVoice = voices.find((v) =>
-            selectedVoice === 'en-gb'
-              ? v.lang.includes('en-GB') || v.name.includes('UK') || v.name.includes('British')
-              : v.lang.includes('en-US') || v.name.includes('US') || v.name.includes('American')
-          );
-          if (targetVoice) utterance.voice = targetVoice;
-        } else {
-          utterance.lang = 'vi-VN';
-          const voices = synth.getVoices() || [];
-          const viVoice = voices.find((v) => v.lang.includes('vi'));
-          if (viVoice) utterance.voice = viVoice;
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+
+    try {
+      const result = await synthesizeHeyGenSpeech({
+        text: scriptText,
+        voice: targetVoice,
+        lang,
+        monumentId: localizedMonument?.id ?? monument?.id,
+        signal: controller.signal,
+      });
+
+      if (controller.signal.aborted) return;
+
+      const audio = new Audio(result.blobUrl);
+      audio.playbackRate = playbackSpeed;
+      audio.muted = isMuted;
+      audioRef.current = audio;
+      activeAudioKeyRef.current = audioKey;
+
+      if (result.duration > 0) {
+        setAudioDuration(result.duration);
+      }
+
+      audio.onloadedmetadata = () => {
+        if (Number.isFinite(audio.duration) && audio.duration > 0) {
+          setAudioDuration(audio.duration);
         }
+      };
 
-        utterance.rate = playbackSpeed;
-        utterance.volume = isMuted ? 0 : 1;
+      audio.ontimeupdate = () => {
+        const dur =
+          Number.isFinite(audio.duration) && audio.duration > 0
+            ? audio.duration
+            : result.duration || effectiveDurationSeconds;
+        setCurrentTime(audio.currentTime);
+        if (dur > 0) {
+          setAudioProgress(Math.min(100, (audio.currentTime / dur) * 100));
+        }
+      };
 
-        utterance.onend = () => {
+      audio.onended = () => {
+        setIsPlaying(false);
+        setAudioProgress(100);
+        if (Number.isFinite(audio.duration) && audio.duration > 0) {
+          setCurrentTime(audio.duration);
+        }
+      };
+
+      audio.onerror = () => {
+        setIsPlaying(false);
+        setIsAudioLoading(false);
+        setAudioNotice(t('voiceErrorNotice'));
+      };
+
+      setAudioMode('heygen');
+      setIsAudioLoading(false);
+      await audio.play();
+      setIsPlaying(true);
+    } catch (err) {
+      if (err?.name === 'AbortError' || controller.signal.aborted) {
+        setIsAudioLoading(false);
+        return;
+      }
+
+      console.warn('HeyGen TTS unavailable, switching to browser fallback:', err);
+      setIsAudioLoading(false);
+
+      const fallbackUtterance = speakWithBrowserFallback({
+        text: scriptText,
+        lang,
+        rate: playbackSpeed,
+        volume: isMuted ? 0 : 1,
+        onEnd: () => {
           setIsPlaying(false);
           setAudioProgress(100);
-        };
-        utterance.onerror = () => {
+        },
+        onError: () => {
           setIsPlaying(false);
-        };
+        },
+      });
 
-        speechUtteranceRef.current = utterance;
-        synth.speak(utterance);
+      if (fallbackUtterance) {
+        speechUtteranceRef.current = fallbackUtterance;
+        setAudioMode('fallback');
+        setAudioNotice(t('voiceFallbackNotice'));
         setIsPlaying(true);
+      } else {
+        setAudioNotice(t('voiceErrorNotice'));
+      }
+    } finally {
+      if (abortControllerRef.current === controller) {
+        abortControllerRef.current = null;
       }
     }
   };
 
-  const handleRestartAudio = () => {
-    if (typeof window !== 'undefined' && window.speechSynthesis) {
-      window.speechSynthesis.cancel();
+  // HeyGen Voice 1 Turbo Play / Pause Handler
+  const handleToggleAudio = () => {
+    if (isAudioLoading) {
+      stopAllAudio(false);
+      return;
     }
-    setCurrentTime(0);
-    setAudioProgress(0);
-    setIsPlaying(false);
+
+    if (isPlaying) {
+      if (audioMode === 'heygen' && audioRef.current) {
+        audioRef.current.pause();
+      } else if (typeof window !== 'undefined' && window.speechSynthesis) {
+        window.speechSynthesis.pause();
+      }
+      setIsPlaying(false);
+      return;
+    }
+
+    if (audioMode === 'fallback' && typeof window !== 'undefined' && window.speechSynthesis?.paused) {
+      window.speechSynthesis.resume();
+      setIsPlaying(true);
+      return;
+    }
+
+    playWithHeyGenOrFallback();
+  };
+
+  const handleVoiceChange = (newVoice) => {
+    const shouldResume = isPlaying || isAudioLoading;
+    const persistedVoice = savePreferredVoice(newVoice);
+    setSelectedVoice(persistedVoice);
+    stopAllAudio(true);
+    setAudioDuration(0);
+    setAudioNotice('');
+    if (shouldResume) {
+      playWithHeyGenOrFallback(persistedVoice);
+    }
+  };
+
+  const handleSeekAudio = (e) => {
+    if (audioMode !== 'heygen' || !audioRef.current) return;
+    const dur = audioRef.current.duration;
+    if (!Number.isFinite(dur) || dur <= 0) return;
+
+    const rect = e.currentTarget.getBoundingClientRect();
+    const clickX = Math.max(0, Math.min(rect.width, e.clientX - rect.left));
+    const ratio = rect.width > 0 ? clickX / rect.width : 0;
+    const targetSec = ratio * dur;
+    audioRef.current.currentTime = targetSec;
+    setCurrentTime(targetSec);
+    setAudioProgress(ratio * 100);
+  };
+
+  const handleRestartAudio = () => {
+    if (audioMode === 'heygen' && audioRef.current) {
+      audioRef.current.currentTime = 0;
+      setCurrentTime(0);
+      setAudioProgress(0);
+      audioRef.current.play().then(() => setIsPlaying(true)).catch(() => setIsPlaying(false));
+      return;
+    }
+    stopAllAudio(true);
   };
 
   const handleShare = () => {
@@ -590,43 +791,104 @@ export default function MonumentDetail() {
               </div>
             </div>
 
-            {/* Voice Selector */}
+            {/* Voice Selector (Pre-generated Instant MP3 + On-Demand HeyGen Voice 1 Turbo) */}
             <div className="flex items-center gap-2 self-start sm:self-auto">
               <span className="text-xs text-[#4A453E] font-medium hidden sm:inline">
                 {t('voiceLabel')}
               </span>
               <select
+                data-testid="tts-voice-selector"
                 value={selectedVoice}
-                onChange={(e) => setSelectedVoice(e.target.value)}
-                className="h-8 px-2.5 rounded-xl bg-[#FAF7F2] border border-[#E6DEC8] text-xs font-semibold text-[#1E1B18] outline-none focus:ring-1 focus:ring-[#9E1B32]"
+                onChange={(e) => handleVoiceChange(e.target.value)}
+                className="h-9 px-3 rounded-xl bg-[#FAF7F2] border border-[#E6DEC8] text-xs font-semibold text-[#1E1B18] outline-none focus:ring-1 focus:ring-[#9E1B32] cursor-pointer"
               >
-                {lang === 'en' ? (
-                  <>
-                    <option value="en-us">{t('voiceEnglishFemale')}</option>
-                    <option value="en-gb">{t('voiceEnglishMale')}</option>
-                  </>
-                ) : (
-                  <>
-                    <option value="nu-nam-bo">{t('voiceSouthernFemale')}</option>
-                    <option value="nam-nam-bo">{t('voiceSouthernMale')}</option>
-                    <option value="nu-bac-bo">{t('voiceNorthernFemale')}</option>
-                  </>
-                )}
+                <optgroup label={t('pregeneratedVoicesGroup')}>
+                  {PREGENERATED_VOICES.map((voice) => (
+                    <option key={voice.id} value={voice.id}>
+                      {isEn ? voice.labelEn : voice.labelVi}
+                    </option>
+                  ))}
+                </optgroup>
+                <optgroup label={t('onDemandVoicesGroup')}>
+                  {ON_DEMAND_HEYGEN_VOICES.map((voice) => (
+                    <option key={voice.id} value={voice.id}>
+                      {isEn ? voice.labelEn : voice.labelVi}
+                    </option>
+                  ))}
+                </optgroup>
               </select>
             </div>
           </div>
 
-          {/* Progress Bar & Timers with Tatami Gold Accent */}
+          {/* Quick Pre-generated Voice Pills (1-tap switch & instant play) */}
+          <div className="flex flex-wrap items-center gap-2 pt-0.5">
+            <span className="text-[11px] font-medium text-[#4A453E]">
+              {t('instantVoiceLabel')}
+            </span>
+            {PREGENERATED_VOICES.map((voice) => {
+              const isSelected = selectedVoice === voice.id;
+              const hasStaticAudio = Boolean(
+                getPregeneratedAudioEntry(ttsManifest, {
+                  monumentId: monument?.id,
+                  voice: voice.id,
+                  lang,
+                })
+              );
+              return (
+                <button
+                  key={voice.id}
+                  type="button"
+                  data-testid={`quick-voice-${voice.id}`}
+                  onClick={() => handleVoiceChange(voice.id)}
+                  className={`min-h-[36px] px-3 py-1.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                    isSelected
+                      ? 'bg-[#9E1B32] text-white border-[#9E1B32] shadow-xs'
+                      : 'bg-[#FAF7F2] text-[#1E1B18] border-[#E6DEC8] hover:border-[#D5C390] hover:bg-[#F4ECE7]'
+                  }`}
+                >
+                  <span>{isEn ? voice.shortLabelEn : voice.shortLabelVi}</span>
+                  {hasStaticAudio && (
+                    <span
+                      className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold uppercase ${
+                        isSelected
+                          ? 'bg-white/20 text-white'
+                          : 'bg-[#EFE8DC] text-[#1E5631]'
+                      }`}
+                    >
+                      {t('instantBadge')}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Progress Bar & Timers with Tatami Gold Accent (Seekable for WAV) */}
           <div className="space-y-1.5 pt-1">
-            <div className="relative w-full h-2.5 bg-[#EFE8DC] rounded-full overflow-hidden cursor-pointer group">
+            <div
+              onClick={handleSeekAudio}
+              role="slider"
+              aria-label={t('audioTourTitle')}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={Math.round(audioProgress)}
+              tabIndex={0}
+              className="relative w-full h-2.5 bg-[#EFE8DC] rounded-full overflow-hidden cursor-pointer group"
+            >
               <div
-                className="absolute left-0 top-0 bottom-0 bg-gradient-to-r from-[#9E1B32] via-rose-500 to-[#D5C390] rounded-full transition-all duration-300"
+                className="absolute left-0 top-0 bottom-0 bg-gradient-to-r from-[#9E1B32] via-rose-500 to-[#D5C390] rounded-full transition-all duration-200"
                 style={{ width: `${audioProgress}%` }}
               />
             </div>
             <div className="flex justify-between text-[11px] font-mono text-[#4A453E]">
-              <span>{formatAudioTime(currentTime)}</span>
-              <span>{monument.audioDuration || '04:25'}</span>
+              <span>
+                {isAudioLoading ? t('generatingVoice') : formatAudioTime(currentTime)}
+              </span>
+              <span>
+                {effectiveDurationSeconds > 0
+                  ? formatAudioTime(effectiveDurationSeconds)
+                  : '--:--'}
+              </span>
             </div>
           </div>
 
@@ -636,7 +898,7 @@ export default function MonumentDetail() {
               <button
                 type="button"
                 onClick={() => setIsMuted(!isMuted)}
-                className="p-2 rounded-xl text-[#4A453E] hover:bg-[#FAF7F2] transition-colors"
+                className="p-2 rounded-xl text-[#4A453E] hover:bg-[#FAF7F2] transition-colors cursor-pointer"
                 title={isMuted ? 'Unmute' : 'Mute'}
               >
                 {isMuted ? (
@@ -652,18 +914,18 @@ export default function MonumentDetail() {
                   const nextSpeed = playbackSpeed === 1 ? 1.25 : playbackSpeed === 1.25 ? 1.5 : 1;
                   setPlaybackSpeed(nextSpeed);
                 }}
-                className="px-2.5 py-1 rounded-xl bg-[#FAF7F2] border border-[#E6DEC8] text-[11px] font-bold text-[#1E1B18] hover:bg-white"
+                className="px-2.5 py-1 rounded-xl bg-[#FAF7F2] border border-[#E6DEC8] text-[11px] font-bold text-[#1E1B18] hover:bg-white cursor-pointer"
               >
                 {playbackSpeed}x
               </button>
             </div>
 
-            {/* Play / Pause Main CTA with Web Speech API */}
+            {/* Play / Pause Main CTA powered by HeyGen Voice 1 Turbo */}
             <div className="flex items-center gap-3">
               <button
                 type="button"
                 onClick={handleRestartAudio}
-                className="p-2 rounded-full text-[#4A453E] hover:text-[#1E1B18] transition-colors"
+                className="p-2 rounded-full text-[#4A453E] hover:text-[#1E1B18] transition-colors cursor-pointer"
                 title="Restart"
               >
                 <RotateCcw className="w-4 h-4" />
@@ -671,11 +933,14 @@ export default function MonumentDetail() {
 
               <button
                 type="button"
+                data-testid="tts-play-button"
                 onClick={handleToggleAudio}
-                className="w-13 h-13 rounded-full bg-[#9E1B32] hover:bg-[#831427] text-white flex items-center justify-center shadow-md transition-colors"
-                title={isPlaying ? 'Pause' : 'Play'}
+                className="w-13 h-13 rounded-full bg-[#9E1B32] hover:bg-[#831427] text-white flex items-center justify-center shadow-md transition-colors cursor-pointer"
+                title={isAudioLoading ? t('generatingVoice') : isPlaying ? 'Pause' : 'Play'}
               >
-                {isPlaying ? (
+                {isAudioLoading ? (
+                  <Loader2 className="w-5 h-5 animate-spin text-white" />
+                ) : isPlaying ? (
                   <Pause className="w-5 h-5 fill-white" />
                 ) : (
                   <Play className="w-5 h-5 fill-white ml-0.5" />
@@ -685,10 +950,16 @@ export default function MonumentDetail() {
 
             <div className="text-right">
               <span className="text-[11px] text-[#1E5631] font-bold bg-[#F4ECE7] border border-[#E6DEC8] px-2.5 py-1 rounded-lg">
-                {t('audioQuality')}
+                {currentPregeneratedEntry ? t('audioQualityInstant') : t('audioQuality')}
               </span>
             </div>
           </div>
+
+          {audioNotice && (
+            <div className="px-3.5 py-2 rounded-xl bg-[#F4ECE7] border border-[#D5C390] text-[11px] text-[#4A453E]">
+              {audioNotice}
+            </div>
+          )}
 
           {/* Real-time Subtitle box with Tatami border accent */}
           <div className="p-3.5 rounded-2xl bg-[#FAF7F2] border border-[#E6DEC8] text-xs sm:text-sm text-[#4A453E] italic leading-relaxed">
