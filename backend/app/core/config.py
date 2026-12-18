@@ -28,6 +28,14 @@ class Settings(BaseSettings):
     DONG_THAP_LAT_MIN: float = 10.10
     DONG_THAP_LAT_MAX: float = 10.95
 
+    # OpenRouter HeyGen Voice TTS Configuration
+    OPENROUTER_API_KEY: str = ""
+    OPENROUTER_TTS_URL: str = "https://openrouter.ai/api/v1/audio/speech"
+    OPENROUTER_TTS_MODEL: str = "heygen/heygen-voice-1-turbo:free"
+    OPENROUTER_TTS_DEFAULT_VOICE: str = "nadine"
+    TTS_TIMEOUT_SECONDS: float = 60.0
+    TTS_CACHE_MAX_ITEMS: int = 64
+
     model_config = SettingsConfigDict(
         env_file=(str(ROOT_ENV_PATH), str(BACKEND_ENV_PATH)),
         env_file_encoding="utf-8",
