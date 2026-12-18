@@ -96,11 +96,6 @@ export default function HeroPortalSection({
               <span className="h-[1.5px] w-14 sm:w-24 bg-gradient-to-l from-transparent via-[#D5C390] to-[#9E1B32]/70 rounded-full" />
             </div>
           </h1>
-
-          {/* Narrative Storytelling Paragraph */}
-          <p className="text-sm sm:text-base md:text-lg text-[#3A332C] max-w-3xl leading-relaxed font-sans font-medium bg-[#FAF7F2]/90 px-5 py-3 rounded-2xl border border-[#E6DEC8]/80">
-            {isEn ? storytelling.intro_story_en : storytelling.intro_story_vi}
-          </p>
         </div>
 
         {/* 3. ICONIC FOLK VERSE CALLOUT (THƠ CA DAO TRÊN GIẤY DÓ WASHI) */}
